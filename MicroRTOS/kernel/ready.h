@@ -24,6 +24,8 @@ typedef struct {
 
 void ready_init(ReadyQueue *queue);
 bool ready_push(ReadyQueue *queue, ReadyId id, uint8_t priority);
+bool ready_remove(ReadyQueue *queue, ReadyId id);
+uint8_t ready_top_priority(const ReadyQueue *queue);
 bool ready_pop(ReadyQueue *queue, ReadyId *out);
 
 #endif

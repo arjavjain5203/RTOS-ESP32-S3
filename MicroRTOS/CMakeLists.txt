@@ -9,6 +9,11 @@ add_library(micrortos_ready STATIC kernel/ready.c)
 target_include_directories(micrortos_ready PUBLIC kernel)
 target_compile_options(micrortos_ready PRIVATE -Wall -Wextra -Werror)
 
+add_library(micrortos_kernel STATIC kernel/task.c)
+target_include_directories(micrortos_kernel PUBLIC include PRIVATE kernel)
+target_link_libraries(micrortos_kernel PUBLIC micrortos_ready)
+target_compile_options(micrortos_kernel PRIVATE -Wall -Wextra -Werror)
+
 include(CTest)
 
 if(BUILD_TESTING)
@@ -18,5 +23,13 @@ if(BUILD_TESTING)
 
     foreach(case IN ITEMS H01 H02 H03 H04)
         add_test(NAME "${case}" COMMAND test_ready "${case}")
+    endforeach()
+    target_compile_definitions(micrortos_kernel PRIVATE MICRORTOS_HOST_TEST)
+    add_executable(test_task tests/host/test_task.c tests/host/port_test.c)
+    target_link_libraries(test_task PRIVATE micrortos_kernel)
+    target_compile_options(test_task PRIVATE -Wall -Wextra -Werror)
+
+    foreach(case IN ITEMS H05 H06)
+        add_test(NAME "${case}" COMMAND test_task "${case}")
     endforeach()
 endif()

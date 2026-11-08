@@ -33,28 +33,59 @@ bool ready_push(ReadyQueue *queue, ReadyId id, uint8_t priority)
     return true;
 }
 
-bool ready_pop(ReadyQueue *queue, ReadyId *out)
+bool ready_remove(ReadyQueue *queue, ReadyId id)
 {
-    if (out == NULL || queue->count == 0) {
+    if (id >= READY_ID_LIMIT || queue->priority[id] == 0) {
         return false;
     }
 
-    for (uint8_t priority = READY_PRIORITY_MAX; priority >= READY_PRIORITY_MIN;
-         --priority) {
-        ReadyId id = queue->head[priority];
-        if (id == READY_NONE) {
-            continue;
-        }
-
-        queue->head[priority] = queue->next[id];
-        if (queue->head[priority] == READY_NONE) {
-            queue->tail[priority] = READY_NONE;
-        }
-        queue->priority[id] = 0;
-        --queue->count;
-        *out = id;
-        return true;
+    uint8_t priority = queue->priority[id];
+    ReadyId previous = READY_NONE;
+    for (ReadyId current = queue->head[priority]; current != id;
+         current = queue->next[current]) {
+        previous = current;
     }
 
-    return false;
+    ReadyId next = queue->next[id];
+    if (previous == READY_NONE) {
+        queue->head[priority] = next;
+    } else {
+        queue->next[previous] = next;
+    }
+    if (queue->tail[priority] == id) {
+        queue->tail[priority] = previous;
+    }
+    queue->priority[id] = 0;
+    --queue->count;
+    return true;
+}
+
+uint8_t ready_top_priority(const ReadyQueue *queue)
+{
+    for (uint8_t priority = READY_PRIORITY_MAX; priority >= READY_PRIORITY_MIN;
+         --priority) {
+        if (queue->head[priority] != READY_NONE) {
+            return priority;
+        }
+    }
+    return 0;
+}
+
+bool ready_pop(ReadyQueue *queue, ReadyId *out)
+{
+    if (out == NULL) {
+        return false;
+    }
+
+    uint8_t priority = ready_top_priority(queue);
+    if (priority == 0) {
+        return false;
+    }
+
+    ReadyId id = queue->head[priority];
+    if (!ready_remove(queue, id)) {
+        return false;
+    }
+    *out = id;
+    return true;
 }
