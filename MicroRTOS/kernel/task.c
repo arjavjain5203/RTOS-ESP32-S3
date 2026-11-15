@@ -14,6 +14,8 @@ typedef struct {
 
 static TaskStack stacks[READY_CAPACITY + 1];
 static atomic_uint_least32_t ticks;
+static uint8_t wait_count;
+static ReadyId wait_order[READY_CAPACITY];
 static ReadyId current;
 static ReadyId retired = READY_NONE;
 static bool initialized;
@@ -73,7 +75,7 @@ static void idle(void)
 static void task_entry(void)
 {
     const Task *task = &tasks[current];
-    OS_Task handle = (task->generation << 8) | current;
+    OS_Task handle = task_handle(task);
     task->entry(task->arg);
     (void)OS_DeleteTask(handle);
     port_panic();
@@ -107,7 +109,11 @@ void *kernel_switch(void *frame, bool tick)
             const Task *task = &tasks[id];
             if (task->state == TASK_BLOCKED &&
                 (uint32_t)(now - task->deadline) < UINT32_C(0x80000000)) {
-                make_ready(id);
+                OS_Mutex *mutex = task->wait_kind == WAIT_MUTEX ? task->wait_object : NULL;
+                task_wake(&tasks[id], OS_TIMEOUT);
+                if (mutex != NULL) {
+                    ipc_mutex_refresh(mutex);
+                }
             }
         }
     }
@@ -284,6 +290,10 @@ OS_Result OS_DeleteTask(OS_Task handle)
     }
 
     Task *task = &tasks[id];
+    if (task->held_mutex != NULL) {
+        port_unlock(mask);
+        return OS_STATE;
+    }
     switch (task->state) {
     case TASK_READY:
         require(ready_remove(&ready, id));
@@ -302,6 +312,96 @@ OS_Result OS_DeleteTask(OS_Task handle)
     task->state = TASK_FREE;
     port_unlock(mask);
     return OS_OK;
+}
+
+Task *task_running(void)
+{
+    return started && current != TASK_IDLE ? &tasks[current] : NULL;
+}
+
+Task *task_lookup(OS_Task handle)
+{
+    ReadyId id = task_id(handle);
+    return id == READY_NONE ? NULL : &tasks[id];
+}
+
+OS_Task task_handle(const Task *task)
+{
+    return (task->generation << 8) | (ReadyId)(task - tasks);
+}
+
+Task *task_find_waiter(WaitKind kind, const void *object)
+{
+    Task *best = NULL;
+    for (uint8_t i = 0; i < wait_count; ++i) {
+        Task *task = &tasks[wait_order[i]];
+        if (task->wait_kind == kind && task->wait_object == object &&
+            (best == NULL || task->priority > best->priority)) {
+            best = task;
+        }
+    }
+    return best;
+}
+
+OS_Result task_wait(PortMask mask, WaitKind kind, void *object, uint32_t timeout)
+{
+    Task *task = &tasks[current];
+    require(wait_count < READY_CAPACITY);
+    task->state = TASK_BLOCKED;
+    task->deadline = OS_GetTick() + timeout;
+    task->wait_kind = kind;
+    task->wait_object = object;
+    wait_order[wait_count++] = current;
+    if (kind == WAIT_MUTEX) {
+        ipc_mutex_refresh(object);
+    }
+    port_switch(mask);
+    return task->wait_result;
+}
+
+void task_wake(Task *task, OS_Result result)
+{
+    ReadyId id = (ReadyId)(task - tasks);
+    if (task->wait_kind != WAIT_NONE) {
+        uint8_t position = 0;
+        while (position < wait_count && wait_order[position] != id) {
+            ++position;
+        }
+        require(position < wait_count);
+        --wait_count;
+        for (; position < wait_count; ++position) {
+            wait_order[position] = wait_order[position + 1];
+        }
+    }
+    task->wait_kind = WAIT_NONE;
+    task->wait_object = NULL;
+    task->send_buffer = NULL;
+    task->receive_buffer = NULL;
+    task->wait_result = result;
+    make_ready(id);
+}
+
+void task_set_priority(Task *task, uint8_t priority)
+{
+    if (task->priority == priority) {
+        return;
+    }
+
+    task->priority = priority;
+    if (task->state == TASK_READY) {
+        ReadyId id = (ReadyId)(task - tasks);
+        require(ready_remove(&ready, id));
+        make_ready(id);
+    }
+}
+
+void task_finish_call(PortMask mask)
+{
+    if (started && ready_top_priority(&ready) > tasks[current].priority) {
+        port_switch(mask);
+    } else {
+        port_unlock(mask);
+    }
 }
 
 #ifdef MICRORTOS_HOST_TEST
