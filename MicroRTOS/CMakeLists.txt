@@ -14,6 +14,10 @@ target_include_directories(micrortos_kernel PUBLIC include PRIVATE kernel)
 target_link_libraries(micrortos_kernel PUBLIC micrortos_ready)
 target_compile_options(micrortos_kernel PRIVATE -Wall -Wextra -Werror)
 
+if(MICRORTOS_ESP32S3)
+    add_subdirectory(boards/esp32s3)
+endif()
+
 include(CTest)
 
 if(BUILD_TESTING)
