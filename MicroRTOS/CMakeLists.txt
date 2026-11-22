@@ -15,6 +15,11 @@ target_link_libraries(micrortos_kernel PUBLIC micrortos_ready)
 target_compile_options(micrortos_kernel PRIVATE -Wall -Wextra -Werror)
 
 if(MICRORTOS_ESP32S3)
+    foreach(target IN ITEMS micrortos_ready micrortos_kernel)
+        target_compile_options("${target}" PRIVATE
+            -mabi=call0 -ffreestanding -ffunction-sections -fdata-sections
+        )
+    endforeach()
     add_subdirectory(boards/esp32s3)
 endif()
 

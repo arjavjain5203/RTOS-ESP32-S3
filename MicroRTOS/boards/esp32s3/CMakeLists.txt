@@ -10,10 +10,17 @@ set(linker_script "${CMAKE_CURRENT_SOURCE_DIR}/memory.ld")
 
 add_executable(micrortos_firmware
     board.c
+    ../../arch/xtensa/context.S
+    ../../arch/xtensa/port.c
+    ../../arch/xtensa/runtime.c
     ../../arch/xtensa/start.S
+    ../../tests/board/cooperative.c
     ../../arch/xtensa/vectors.S
 )
 set_target_properties(micrortos_firmware PROPERTIES OUTPUT_NAME micrortos SUFFIX .elf)
+target_compile_definitions(micrortos_firmware PRIVATE MICRORTOS_COOPERATIVE)
+target_include_directories(micrortos_firmware PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" ../../kernel)
+target_link_libraries(micrortos_firmware PRIVATE micrortos_kernel)
 target_include_directories(micrortos_firmware SYSTEM PRIVATE
     "${idf_components}/esp_common/include"
     "${idf_components}/soc/esp32s3/include"

@@ -85,28 +85,12 @@ _Noreturn void board_fault(uint32_t cause, uint32_t pc, uintptr_t sp)
     }
 }
 
+void board_run(void);
+
 void board_main(void)
 {
     finish_rom_boot();
     board_write("Hello from MicroRTOS\n");
-    board_timer_start();
-    /* Verify the periodic peripheral in isolation before attempting preemption. */
-    uint32_t count = 0;
-    for (;;) {
-        uint32_t pending;
-        __asm__ volatile ("rsr %0, interrupt" : "=a"(pending));
-        if (pending & (UINT32_C(1) << BOARD_TIMER_INTERRUPT)) {
-            board_timer_ack();
-            if (++count % 1000 == 0) {
-                board_write("ticks=");
-                board_write_hex(count);
-                board_write("\n");
-            }
-        }
-    }
-}
-
-void level3_interrupt(void)
-{
+    board_run();
     board_fault(UINT32_MAX, 0, 0);
 }
