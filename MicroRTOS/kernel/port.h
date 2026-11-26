@@ -17,5 +17,6 @@ void port_idle(void);
 
 /* Enter with scheduler interrupts masked and the outgoing frame fully saved. */
 void *kernel_switch(void *frame, bool tick);
+uint32_t kernel_current_handle(void);
 
 #endif

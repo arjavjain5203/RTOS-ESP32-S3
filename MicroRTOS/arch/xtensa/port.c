@@ -1,6 +1,7 @@
 #include "board.h"
 #include "frame.h"
 #include "port.h"
+#include "trace.h"
 
 #include <xtensa/config/core-isa.h>
 
@@ -58,6 +59,15 @@ _Noreturn void port_start(void *frame)
     port_restore(frame);
 }
 
+#ifdef MICRORTOS_ENABLE_TRACE
+static uint32_t read_cycles(void)
+{
+    uint32_t cycles;
+    __asm__ volatile ("rsr %0, ccount" : "=a"(cycles) :: "memory");
+    return cycles;
+}
+#endif
+
 void *port_dispatch(void *frame, uint32_t pending)
 {
     bool tick = (pending & TIMER_BIT) != 0;
@@ -67,7 +77,23 @@ void *port_dispatch(void *frame, uint32_t pending)
     if (pending & SWITCH_BIT) {
         __asm__ volatile ("wsr %0, intclear; rsync" :: "a"(SWITCH_BIT) : "memory");
     }
+#ifdef MICRORTOS_ENABLE_TRACE
+    OS_Task outgoing = kernel_current_handle();
+    uint32_t begin = read_cycles();
+    void *incoming_frame = kernel_switch(frame, tick);
+    uint32_t cycles = read_cycles() - begin;
+    PortSwitchRecord record = {
+        .tick = OS_GetTick(),
+        .outgoing = outgoing,
+        .incoming = kernel_current_handle(),
+        .saved_sp = ((const XtensaFrame *)frame)->a[1],
+        .scheduler_cycles = cycles,
+    };
+    port_trace_append(&record);
+    return incoming_frame;
+#else
     return kernel_switch(frame, tick);
+#endif
 }
 
 _Noreturn void port_panic(void)

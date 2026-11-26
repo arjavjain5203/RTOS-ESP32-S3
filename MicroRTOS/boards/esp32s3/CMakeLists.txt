@@ -14,12 +14,29 @@ add_executable(micrortos_firmware
     ../../arch/xtensa/port.c
     ../../arch/xtensa/runtime.c
     ../../arch/xtensa/start.S
-    ../../tests/board/cooperative.c
     ../../arch/xtensa/vectors.S
 )
 set_target_properties(micrortos_firmware PROPERTIES OUTPUT_NAME micrortos SUFFIX .elf)
-target_compile_definitions(micrortos_firmware PRIVATE MICRORTOS_COOPERATIVE)
-target_include_directories(micrortos_firmware PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" ../../kernel)
+set(MICRORTOS_DEMO preemptive CACHE STRING "Firmware workload")
+set_property(CACHE MICRORTOS_DEMO PROPERTY STRINGS preemptive cooperative)
+if(MICRORTOS_DEMO STREQUAL "cooperative")
+    target_sources(micrortos_firmware PRIVATE ../../tests/board/cooperative.c)
+    target_compile_definitions(micrortos_firmware PRIVATE MICRORTOS_COOPERATIVE)
+elseif(MICRORTOS_DEMO STREQUAL "preemptive")
+    set(MICRORTOS_DEMO_SECONDS 60 CACHE STRING "Number of one-second preemption checks")
+    if(NOT MICRORTOS_DEMO_SECONDS MATCHES "^[1-9][0-9]*$")
+        message(FATAL_ERROR "MICRORTOS_DEMO_SECONDS must be a positive integer")
+    endif()
+    target_sources(micrortos_firmware PRIVATE
+        ../../arch/xtensa/trace.c
+        ../../examples/preemptive.c
+    )
+    target_compile_definitions(micrortos_firmware PRIVATE MICRORTOS_ENABLE_TRACE
+        "MICRORTOS_DEMO_SECONDS=${MICRORTOS_DEMO_SECONDS}")
+else()
+    message(FATAL_ERROR "Unknown ESP32-S3 firmware workload: ${MICRORTOS_DEMO}")
+endif()
+target_include_directories(micrortos_firmware PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" ../../arch/xtensa ../../kernel)
 target_link_libraries(micrortos_firmware PRIVATE micrortos_kernel)
 target_include_directories(micrortos_firmware SYSTEM PRIVATE
     "${idf_components}/esp_common/include"

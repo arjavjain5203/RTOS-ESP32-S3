@@ -90,6 +90,11 @@ static void pick_next(void)
     check_stack(current, tasks[current].frame);
 }
 
+uint32_t kernel_current_handle(void)
+{
+    return started && current != TASK_IDLE ? task_handle(&tasks[current]) : 0;
+}
+
 void *kernel_switch(void *frame, bool tick)
 {
     require(started);
