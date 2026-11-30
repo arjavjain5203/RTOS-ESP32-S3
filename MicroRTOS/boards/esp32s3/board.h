@@ -7,6 +7,7 @@
 enum {
     BOARD_TIMER_INTERRUPT = 23,
     BOARD_SWITCH_INTERRUPT = 29,
+    BOARD_FAULT_STACK = 256,
 };
 
 void board_write(const char *message);

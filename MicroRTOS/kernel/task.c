@@ -3,6 +3,7 @@
 #include <stdatomic.h>
 
 #define TASK_GUARD UINT32_C(0xb6e7c5a1)
+#define TASK_STACK_FILL UINT8_C(0xa5)
 #define HANDLE_GENERATION_MAX (UINT32_MAX >> 8)
 
 static ReadyQueue ready;
@@ -13,6 +14,8 @@ typedef struct {
 } TaskStack;
 
 static TaskStack stacks[READY_CAPACITY + 1];
+uintptr_t kernel_stack_floor;
+uintptr_t kernel_stack_ceiling;
 static atomic_uint_least32_t ticks;
 static uint8_t wait_count;
 static ReadyId wait_order[READY_CAPACITY];
@@ -38,10 +41,14 @@ static void check_stack(ReadyId id, const void *frame)
 {
     uintptr_t address = (uintptr_t)frame;
     const TaskStack *stack = &stacks[id];
-    require(address >= (uintptr_t)stack->data &&
-            address < (uintptr_t)(stack->data + sizeof(stack->data)));
+    if (address < (uintptr_t)stack->data ||
+        address >= (uintptr_t)(stack->data + sizeof(stack->data))) {
+        port_stack_fault(NULL);
+    }
     for (size_t i = 0; i < sizeof(stack->guard) / sizeof(stack->guard[0]); ++i) {
-        require(stack->guard[i] == TASK_GUARD);
+        if (stack->guard[i] != TASK_GUARD) {
+            port_stack_fault(frame);
+        }
     }
 }
 
@@ -50,6 +57,9 @@ static void init_stack(ReadyId id, void (*entry)(void))
     TaskStack *stack = &stacks[id];
     for (size_t i = 0; i < sizeof(stack->guard) / sizeof(stack->guard[0]); ++i) {
         stack->guard[i] = TASK_GUARD;
+    }
+    for (size_t i = 0; i < sizeof(stack->data); ++i) {
+        stack->data[i] = TASK_STACK_FILL;
     }
     tasks[id].frame = port_prepare_stack(stack->data, sizeof(stack->data), entry);
     check_stack(id, tasks[id].frame);
@@ -87,6 +97,8 @@ static void pick_next(void)
         current = TASK_IDLE;
     }
     tasks[current].state = TASK_RUNNING;
+    kernel_stack_floor = (uintptr_t)stacks[current].data;
+    kernel_stack_ceiling = kernel_stack_floor + sizeof(stacks[current].data);
     check_stack(current, tasks[current].frame);
 }
 
@@ -318,6 +330,37 @@ OS_Result OS_DeleteTask(OS_Task handle)
     port_unlock(mask);
     return OS_OK;
 }
+
+OS_Result OS_GetStackUsage(OS_Task handle, size_t *used, size_t *capacity)
+{
+    if (used == NULL || capacity == NULL || used == capacity) {
+        return OS_INVALID;
+    }
+
+    PortMask mask = port_lock();
+    ReadyId id = task_id(handle);
+    if (id == READY_NONE) {
+        port_unlock(mask);
+        return OS_INVALID;
+    }
+
+    const TaskStack *stack = &stacks[id];
+    size_t free = 0;
+    while (free < sizeof(stack->data) && stack->data[free] == TASK_STACK_FILL) {
+        ++free;
+    }
+    *used = sizeof(stack->data) - free;
+    *capacity = sizeof(stack->data);
+    port_unlock(mask);
+    return OS_OK;
+}
+
+#ifdef MICRORTOS_TEST_STACK_GUARD
+void kernel_corrupt_stack_guard(void)
+{
+    stacks[current].guard[0] = 0;
+}
+#endif
 
 Task *task_running(void)
 {

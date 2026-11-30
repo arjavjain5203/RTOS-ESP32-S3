@@ -22,6 +22,9 @@ OS_Result OS_Suspend(OS_Task task);
 OS_Result OS_Resume(OS_Task task);
 OS_Result OS_DeleteTask(OS_Task task);
 
+/* Lowest observed free stack space, measured with a fill pattern. */
+OS_Result OS_GetStackUsage(OS_Task task, size_t *used, size_t *capacity);
+
 /* Caller-owned storage. Initialize once before sharing the object. */
 typedef struct {
     uint32_t count;

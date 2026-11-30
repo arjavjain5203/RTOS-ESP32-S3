@@ -5,6 +5,10 @@
 
 #include <xtensa/config/core-isa.h>
 
+#ifndef __XTENSA_CALL0_ABI__
+#error "The MicroRTOS context switch requires the Xtensa call0 ABI"
+#endif
+
 #define TIMER_BIT (UINT32_C(1) << BOARD_TIMER_INTERRUPT)
 #define SWITCH_BIT (UINT32_C(1) << BOARD_SWITCH_INTERRUPT)
 
@@ -101,6 +105,23 @@ _Noreturn void port_panic(void)
     uintptr_t stack;
     __asm__ volatile ("rsil a2, 15; mov %0, a1" : "=a"(stack) :: "a2", "memory");
     board_fault(UINT32_MAX, (uintptr_t)__builtin_return_address(0), stack);
+}
+
+_Noreturn void port_stack_fault_at(uintptr_t sp, uintptr_t pc)
+{
+    board_fault(BOARD_FAULT_STACK, pc, sp);
+}
+
+_Noreturn void port_stack_fault(const void *frame)
+{
+    if (frame != NULL) {
+        const XtensaFrame *saved = frame;
+        port_stack_fault_at(saved->a[1], saved->pc);
+    }
+
+    uintptr_t stack;
+    __asm__ volatile ("mov %0, a1" : "=a"(stack));
+    port_stack_fault_at(stack, (uintptr_t)__builtin_return_address(0));
 }
 
 void port_idle(void)

@@ -9,8 +9,6 @@ _start:
     movi    a2, 0
     wsr     a2, intenable
     wsr     a2, cpenable
-    movi    a2, vectors
-    wsr     a2, vecbase
     rsync
 
     movi    a1, __boot_stack_top
@@ -23,6 +21,9 @@ _start:
     addi    a2, a2, 4
     j       1b
 2:
+    movi    a2, vectors
+    wsr     a2, vecbase
+    rsync
     call0   board_main
     j       .
     .size _start, . - _start

@@ -15,7 +15,15 @@
     .global level3_interrupt
     .type level3_interrupt,@function
 level3_interrupt:
+    wsr     a0, excsave3
+    movi    a0, kernel_stack_ceiling
+    l32i    a0, a0, 0
+    bltu    a0, a1, invalid_stack
     addi    a1, a1, -FRAME_SIZE
+    movi    a0, kernel_stack_floor
+    l32i    a0, a0, 0
+    bltu    a1, a0, invalid_frame
+    rsr     a0, excsave3
     s32i    a0, a1, FRAME_A0
     s32i    a2, a1, FRAME_A2
     s32i    a3, a1, FRAME_A3
@@ -60,6 +68,15 @@ level3_interrupt:
     movi    a1, __interrupt_stack_top
     call0   port_dispatch
     j       port_restore
+invalid_frame:
+    movi    a0, FRAME_SIZE
+    add     a1, a1, a0
+invalid_stack:
+    mov     a2, a1
+    rsr     a3, epc3
+    movi    a1, __interrupt_stack_top
+    call0   port_stack_fault_at
+    j       .
     .size level3_interrupt, . - level3_interrupt
 
     .align 4

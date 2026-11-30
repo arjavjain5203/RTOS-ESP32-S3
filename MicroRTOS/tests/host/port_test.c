@@ -37,10 +37,8 @@ static void enter(void)
 void *port_prepare_stack(void *base, size_t size, void (*entry)(void))
 {
     void *frame = (unsigned char *)base + size - 16;
-    TestContext *slot = find_context(frame);
-    if (slot == NULL) {
-        slot = find_context(NULL);
-    }
+    TestContext *existing = find_context(frame);
+    TestContext *volatile slot = existing != NULL ? existing : find_context(NULL);
     CHECK(slot != NULL && slot != running);
     CHECK(getcontext(&slot->context) == 0);
     slot->frame = frame;
@@ -101,6 +99,12 @@ _Noreturn void port_panic(void)
 {
     fprintf(stderr, "Unexpected kernel panic\n");
     exit(EXIT_FAILURE);
+}
+
+_Noreturn void port_stack_fault(const void *frame)
+{
+    (void)frame;
+    port_panic();
 }
 
 void port_idle(void)

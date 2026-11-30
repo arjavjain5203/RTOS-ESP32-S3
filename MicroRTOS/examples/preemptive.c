@@ -34,15 +34,12 @@ static bool is_worker(OS_Task handle)
     return handle == handles[0] || handle == handles[1];
 }
 
-static bool trace_alternates(uint32_t *largest_cycles)
+static bool trace_alternates(void)
 {
     size_t count = port_trace_snapshot(records);
     unsigned direct_switches = 0;
     uintptr_t stack[2] = {0};
     for (size_t i = 0; i < count; ++i) {
-        if (records[i].scheduler_cycles > *largest_cycles) {
-            *largest_cycles = records[i].scheduler_cycles;
-        }
         if (is_worker(records[i].outgoing) && is_worker(records[i].incoming)) {
             if (records[i].outgoing == records[i].incoming) {
                 return false;
@@ -55,11 +52,39 @@ static bool trace_alternates(uint32_t *largest_cycles)
     return direct_switches >= 32 && stack[0] != 0 && stack[1] != 0 && stack[0] != stack[1];
 }
 
+static void report_scheduler_cycles(void)
+{
+    uint32_t cycles[PORT_TRACE_CAPACITY];
+    size_t count = port_trace_snapshot(records);
+    if (count == 0) {
+        return;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        uint32_t value = records[i].scheduler_cycles;
+        size_t position = i;
+        while (position > 0 && cycles[position - 1] > value) {
+            cycles[position] = cycles[position - 1];
+            --position;
+        }
+        cycles[position] = value;
+    }
+
+    board_write("scheduler cycles samples=");
+    board_write_hex((uint32_t)count);
+    board_write(" median=");
+    uint32_t lower = cycles[(count - 1) / 2];
+    board_write_hex(lower + (cycles[count / 2] - lower) / 2);
+    board_write(" p95=");
+    board_write_hex(cycles[(count * 95 + 99) / 100 - 1]);
+    board_write(" max=");
+    board_write_hex(cycles[count - 1]);
+    board_write("\n");
+}
+
 static void monitor(void *arg)
 {
     (void)arg;
     uint32_t previous[2] = {0};
-    uint32_t max_cycles = 0;
     unsigned bad_samples = 0;
     for (unsigned interval = 1; interval <= MICRORTOS_DEMO_SECONDS; ++interval) {
         if (OS_Delay(1000) != OS_OK) {
@@ -74,7 +99,7 @@ static void monitor(void *arg)
             }
             previous[i] = count;
         }
-        if (!both_run || !trace_alternates(&max_cycles)) {
+        if (!both_run || !trace_alternates()) {
             ++bad_samples;
         }
 
@@ -92,9 +117,7 @@ static void monitor(void *arg)
         port_panic();
     }
     board_write("B04 PASS: both non-yielding tasks progressed and alternated\n");
-    board_write("max scheduler cycles=");
-    board_write_hex(max_cycles);
-    board_write("\n");
+    report_scheduler_cycles();
 }
 
 void board_run(void)

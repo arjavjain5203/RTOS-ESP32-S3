@@ -1,4 +1,5 @@
 #include "board.h"
+#include "port.h"
 
 #include <soc/interrupt_core0_reg.h>
 #include <soc/rtc_cntl_reg.h>
@@ -12,13 +13,21 @@ enum {
     COUNTS_PER_TICK = 16000,
 };
 
-static void uart_write(char character)
+static bool uart_try_write(char character)
 {
     /* UART0's pins and baud are initialized by the SPI boot ROM. */
-    while (((REG_READ(UART_STATUS_REG(0)) & UART_TXFIFO_CNT_M) >>
-            UART_TXFIFO_CNT_S) >= SOC_UART_FIFO_LEN) {
+    if (((REG_READ(UART_STATUS_REG(0)) & UART_TXFIFO_CNT_M) >>
+         UART_TXFIFO_CNT_S) >= SOC_UART_FIFO_LEN) {
+        return false;
     }
     REG_WRITE(UART_FIFO_REG(0), (unsigned char)character);
+    return true;
+}
+
+static void uart_write(char character)
+{
+    while (!uart_try_write(character)) {
+    }
 }
 
 void board_write(const char *message)
@@ -71,15 +80,24 @@ static void finish_rom_boot(void)
     REG_WRITE(RTC_CNTL_WDTWPROTECT_REG, 0);
 }
 
+typedef struct {
+    uint32_t cause;
+    uint32_t pc;
+    uintptr_t sp;
+    uint32_t task;
+} BoardFault;
+
+/* Retained in RAM for a debugger even when the console is full. */
+volatile BoardFault board_fault_record;
+
 _Noreturn void board_fault(uint32_t cause, uint32_t pc, uintptr_t sp)
 {
-    board_write("\nFAULT cause=");
-    board_write_hex(cause);
-    board_write(" pc=");
-    board_write_hex(pc);
-    board_write(" sp=");
-    board_write_hex(sp);
-    board_write("\n");
+    (void)port_lock();
+    board_fault_record = (BoardFault){cause, pc, sp, kernel_current_handle()};
+    const char *message = cause == BOARD_FAULT_STACK ? "\r\nFAULT: stack\r\n" : "\r\nFAULT\r\n";
+    for (; *message != '\0'; ++message) {
+        (void)uart_try_write(*message);
+    }
     for (;;) {
         __asm__ volatile ("waiti 15" ::: "memory");
     }
